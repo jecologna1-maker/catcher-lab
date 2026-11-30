@@ -88,6 +88,7 @@
   let sort = 2;
   let ascending = false;
   let reportName = "";
+  let reviewEnabled = true;
 
   function notify(type, payload = {}) {
     window.parent.postMessage({isStreamlitMessage: true, type, ...payload}, "*");
@@ -188,6 +189,8 @@
           choose(row, headers[index]);
         });
         cell.append(link);
+      } else if (!reviewEnabled) {
+        cell.textContent = format(value, index);
       } else {
         const button = document.createElement("button");
         button.type = "button";
@@ -279,7 +282,7 @@
         const denominator = parts.reduce((sum, pair) => sum + pair[1], 0);
         totals[index] = denominator ? 100 * actual / denominator : NaN;
       }
-      addSummary(pinnedBody, "Combined", columns, totals, true);
+      if (reviewEnabled) addSummary(pinnedBody, "Combined", columns, totals, true);
     }
     if (ranked.length && view.value === "all") {
       addHeading(playerBody, "Catcher Rankings", columns);
@@ -316,12 +319,15 @@
     if (event.source !== window.parent || event.data?.type !== "streamlit:render") return;
     const args = event.data.args;
     rows = args.rows;
+    reviewEnabled = args.review_enabled !== false;
     qualifiedStats = args.benchmarks;
     headers = args.headers;
     integerColumns = args.integer_columns || [headers[1]];
     const nextName = args.table_label || "Receiving Leaderboard";
     if (nextName !== reportName) {
       reportName = nextName;
+      sort = args.default_sort ?? 2;
+      ascending = false;
       pins = readPreference("pins");
       hidden = readPreference("columns");
       if (hidden.has(headers[sort])) {

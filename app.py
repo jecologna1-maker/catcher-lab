@@ -16,7 +16,9 @@ from blocking_stats import (
 from catcher_profiles import catcher_profile_url, has_receiving_data, show_catcher_profile
 from receiving_bands import receiving_band_totals
 from sl_plus_leaderboard import show_sl_plus_leaderboard
-from framing_video_review import show_blocking_review, show_framing_review, show_throwing_review
+from framing_video_review import (
+    THROW_REVIEW_FIELDS, show_blocking_review, show_framing_review, show_throwing_review,
+)
 
 st.set_page_config(
     page_title="Catcher Lab",
@@ -150,6 +152,18 @@ THROWING_COLUMNS = {
 }
 
 
+def open_throwing_review(catcher, player, metric, season):
+    # Streamlit can rerun this entry point before refreshing an imported review module.
+    previous_labels = {
+        "AvgPop": "Average Pop Time",
+        "AvgExch": "Average Exchange Time",
+        "AvgVelo": "Average Velocity",
+    }
+    if metric in previous_labels and metric not in THROW_REVIEW_FIELDS:
+        metric = previous_labels[metric]
+    show_throwing_review(catcher, player, metric, season)
+
+
 def show_throwing(season, qualification, filters):
     source = Path(__file__).with_name(f"throwing_{season}.csv")
     if not source.exists():
@@ -172,7 +186,7 @@ def show_throwing(season, qualification, filters):
     )
     show_catcher_table(
         frame.sort_values("throw_attempts", ascending=False), qualified, THROWING_COLUMNS,
-        season, minimum, category="Throwing", integer_columns=["Throw Attempts"], review=show_throwing_review,
+        season, minimum, category="Throwing", integer_columns=["Throw Attempts"], review=open_throwing_review,
     )
 
 

@@ -141,11 +141,11 @@ def show_blocking(season, qualification):
 THROWING_COLUMNS = {
     "player": "Player",
     "throw_attempts": "Throw Attempts",
-    "avg_pop": "Average Pop Time",
+    "avg_pop": "AvgPop",
     "pop90": "Pop90",
-    "avg_exchange": "Average Exchange Time",
+    "avg_exchange": "AvgExch",
     "exch90": "Exch90",
-    "avg_velocity": "Average Velocity",
+    "avg_velocity": "AvgVelo",
     "velo90": "Velo90",
 }
 
@@ -447,11 +447,11 @@ def show_glossary():
     st.markdown(
         """
         - **Throw Attempts** — Actual throws to second or third on steal attempts. Held balls are excluded.
-        - **Average Pop Time** — Average time from receiving the pitch to the throw reaching second base.
+        - **AvgPop** — Average time from receiving the pitch to the throw reaching second base.
         - **Pop90** — The fast-end benchmark for pop time to second, measured at the 10th percentile in seconds.
-        - **Average Exchange Time** — Average time from receiving the pitch to releasing a throw to second, using the league’s 5th through 95th percentile exchange times for that season.
+        - **AvgExch** — Average time from receiving the pitch to releasing a throw to second, using the league’s 5th through 95th percentile exchange times for that season.
         - **Exch90** — The fast-end benchmark for exchange time on throws to second, measured at the 10th percentile in seconds after the same league-wide trim.
-        - **Average Velocity** — Average speed of throws to second, in mph.
+        - **AvgVelo** — Average speed of throws to second, in mph.
         - **Velo90** — The 90th percentile speed of throws to second, in mph.
         """
     )

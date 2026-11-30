@@ -279,11 +279,11 @@ def show_savant_video(play_id, item):
 
 
 THROW_REVIEW_FIELDS = {
-    "Average Pop Time": ("pop_time", None),
+    "AvgPop": ("pop_time", None),
     "Pop90": ("pop_time", .1),
-    "Average Exchange Time": ("pos2_f_exchange", None),
+    "AvgExch": ("pos2_f_exchange", None),
     "Exch90": ("pos2_f_exchange", .1),
-    "Average Velocity": ("pos2_f_arm_strength", None),
+    "AvgVelo": ("pos2_f_arm_strength", None),
     "Velo90": ("pos2_f_arm_strength", .9),
 }
 
@@ -330,7 +330,7 @@ def show_throwing_review(catcher, player, metric, season):
     st.subheader(player)
     try:
         bounds = None
-        if metric in ("Average Exchange Time", "Exch90"):
+        if metric in ("AvgExch", "Exch90"):
             source = Path(__file__).with_name(f"throwing_{season}.csv")
             limits = pd.read_csv(source, usecols=["exchange_min", "exchange_max"], nrows=1)
             bounds = (limits.iloc[0]["exchange_min"], limits.iloc[0]["exchange_max"])

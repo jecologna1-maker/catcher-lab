@@ -16,7 +16,7 @@ from blocking_stats import (
 from catcher_profiles import catcher_profile_url, has_receiving_data, show_catcher_profile
 from receiving_bands import receiving_band_totals
 from sl_plus_leaderboard import show_sl_plus_leaderboard
-from framing_video_review import show_blocking_review, show_framing_review
+from framing_video_review import show_blocking_review, show_framing_review, show_throwing_review
 
 st.set_page_config(
     page_title="Catcher Lab",
@@ -168,11 +168,11 @@ def show_throwing(season, qualification, filters):
     st.caption(
         "Throw Attempts counts throws to second and third on steal attempts. "
         "Timing (seconds) and velocity (mph) use measured throws to second. "
-        "Select a catcher to open their profile."
+        "Select a catcher for their profile or a stat for throw video."
     )
     show_catcher_table(
         frame.sort_values("throw_attempts", ascending=False), qualified, THROWING_COLUMNS,
-        season, minimum, category="Throwing", integer_columns=["Throw Attempts"], review=None,
+        season, minimum, category="Throwing", integer_columns=["Throw Attempts"], review=show_throwing_review,
     )
 
 
@@ -305,7 +305,7 @@ def show_catcher_table(df, qualified, columns, season, minimum, *, category, int
         rows=rows, headers=list(results.columns), benchmarks=benchmarks, default=None,
         table_label=f"{category} Leaderboard", integer_columns=integer_columns,
         key=f"{category}_{season}_{minimum}",
-        review_enabled=review is not None, default_sort=1 if category == "Throwing" else 2,
+        review_enabled=review is not None, combined_enabled=category != "Throwing", default_sort=1 if category == "Throwing" else 2,
     )
     event_key = f"last_{category}_click"
     if event and event != st.session_state.get(event_key):

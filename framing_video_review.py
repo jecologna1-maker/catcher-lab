@@ -235,18 +235,7 @@ def show_pitch_review(pitches, catcher, metric, season, *, blocking, actual_only
             "Next Pitch →", on_click=move_pitch, args=(1,), disabled=selected == len(pitches) - 1,
             key=f"{namespace}_next", width="stretch",
         )
-        source = None
-        if play_id:
-            try:
-                source = load_video_source(play_id)
-            except (requests.RequestException, ValueError):
-                pass
-        if source:
-            st.video(source, format="video/mp4", autoplay=True, muted=True)
-        else:
-            st.info("An embedded Savant video is unavailable for this pitch.")
-        if play_id:
-            st.link_button("Open on Baseball Savant", savant_clip_url(play_id))
+        show_savant_video(play_id, "pitch")
     with details.container(border=True, key="pitch_review_location", gap="small"):
         st.markdown("**Pitch Location**")
         outcome = bool(pitch[outcome_column])
@@ -271,3 +260,116 @@ def show_pitch_review(pitches, catcher, metric, season, *, blocking, actual_only
                 diagram, config={"displayModeBar": False, "staticPlot": True},
                 key=f"{namespace}_location_chart",
             )
+
+
+def show_savant_video(play_id, item):
+    source = None
+    if play_id:
+        try:
+            source = load_video_source(play_id)
+        except (requests.RequestException, ValueError):
+            pass
+    if source:
+        st.video(source, format="video/mp4", autoplay=True, muted=True)
+    else:
+        st.info(f"An embedded Savant video is unavailable for this {item}.")
+    if play_id:
+        st.link_button("Open on Baseball Savant", savant_clip_url(play_id))
+
+
+THROW_REVIEW_FIELDS = {
+    "Average Pop Time": ("pop_time", None),
+    "Pop90": ("pop_time", .1),
+    "Average Exchange Time": ("pos2_f_exchange", None),
+    "Exch90": ("pos2_f_exchange", .1),
+    "Average Velocity": ("pos2_f_arm_strength", None),
+    "Velo90": ("pos2_f_arm_strength", .9),
+}
+
+
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def load_throw_review(catcher, season):
+    response = requests.get(
+        f"https://baseballsavant.mlb.com/leaderboard/services/catcher-throwing/{catcher}",
+        params={"season_start": season, "season_end": season, "target_base": "All",
+                "game_type": "Regular", "type": "Cat"},
+        timeout=20,
+    )
+    response.raise_for_status()
+    return pd.DataFrame(response.json()["data"])
+
+
+def throw_review_queue(pitches, metric):
+    if pitches.empty:
+        return pitches
+    throws = pitches.loc[
+        pitches["target_base"].isin(["2B", "3B"]) & pitches["is_throw_held"].eq(0)
+    ].copy()
+    throws["game_date"] = throws["game_date"].str[:10]
+    throws = throws.sort_values(["game_date", "game_pk", "at_bat_number", "play_init_seq"],
+                                ascending=[False, True, True, True])
+    if metric == "Throw Attempts":
+        return throws
+    field, percentile = THROW_REVIEW_FIELDS[metric]
+    throws = throws.loc[throws["target_base"].eq("2B")].copy()
+    throws[field] = pd.to_numeric(throws[field], errors="coerce")
+    throws = throws.dropna(subset=[field])
+    if percentile is None:
+        return throws
+    cutoff = throws[field].quantile(percentile)
+    fastest = percentile == .1
+    eligible = throws[field].le(cutoff) if fastest else throws[field].ge(cutoff)
+    return throws.loc[eligible].sort_values(field, ascending=fastest, kind="stable")
+
+
+@st.dialog("Throwing Video Review", width="large", on_dismiss=reset_framing_review)
+def show_throwing_review(catcher, player, metric, season):
+    st.subheader(player)
+    try:
+        throws = throw_review_queue(load_throw_review(catcher, season), metric)
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        st.error("Baseball Savant’s throw records could not be loaded. Try opening the review again.")
+        return
+    if throws.empty:
+        st.info("No throws are available for this metric.")
+        return
+    field, percentile = THROW_REVIEW_FIELDS.get(metric, (None, None))
+    scope = "Second and third base" if field is None else "Measured throws to second base"
+    if percentile is not None:
+        scope = "Strongest 10% to second base" if percentile == .9 else "Quickest 10% to second base"
+    st.caption(f"{metric} · {scope} · {len(throws):,} throws")
+
+    def label(index):
+        pitch = throws.iloc[index]
+        return f"{index + 1}. {pitch.game_date} · {pitch.target_base} · {pitch.runner_name or 'Runner unavailable'}"
+
+    version = st.session_state.get("framing_review_version", 0)
+    key = f"throw_review_{season}_{catcher}_{metric}_{version}"
+
+    def move(offset):
+        st.session_state[key] += offset
+
+    selected = st.selectbox("Throw Queue", range(len(throws)), format_func=label, key=key)
+    pitch = throws.iloc[selected]
+    video, details = st.columns([2.35, 1], gap="small")
+    with video.container(border=True, key="pitch_review_video"):
+        previous, following = st.columns(2, gap="small")
+        previous.button("← Previous Throw", on_click=move, args=(-1,), disabled=selected == 0,
+                        key=f"{key}_previous", width="stretch")
+        following.button("Next Throw →", on_click=move, args=(1,), disabled=selected == len(throws) - 1,
+                         key=f"{key}_next", width="stretch")
+        show_savant_video(str(pitch.play_id) if pd.notna(pitch.play_id) else None, "throw")
+    with details.container(border=True, key="pitch_review_location"):
+        st.markdown("**Throw Details**")
+        result = "Caught Stealing" if pitch.is_runner_cs else "Stolen Base" if pitch.is_runner_sb else "Other"
+        st.write(f"{pitch.game_date} · {pitch.target_base} · {result}")
+        st.write(f"Pitcher {pitch.pitcher_name or 'Unavailable'}")
+        st.write(f"Runner {pitch.runner_name or 'Unavailable'}")
+        for measurement, name, unit, precision in [
+            ("pop_time", "Pop Time", "s", 3),
+            ("pos2_f_exchange", "Exchange Time", "s", 3),
+            ("pos2_f_arm_strength", "Velocity", "mph", 1),
+        ]:
+            value = pd.to_numeric(pitch[measurement], errors="coerce")
+            if pd.notna(value):
+                st.write(f"{name} · {value:.{precision}f} {unit}")

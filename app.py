@@ -167,7 +167,7 @@ def show_throwing(season, qualification, filters):
         return
     st.caption(
         "Throw Attempts counts throws to second and third on steal attempts. "
-        "Timing (seconds) and velocity (mph) use measured throws to second. "
+        "Timing (seconds) and velocity (mph) use measured throws to second. Exchange stats use each season’s league-wide 5th through 95th percentile window. "
         "Select a catcher for their profile or a stat for throw video."
     )
     show_catcher_table(
@@ -449,8 +449,8 @@ def show_glossary():
         - **Throw Attempts** — Actual throws to second or third on steal attempts. Held balls are excluded.
         - **Average Pop Time** — Average time from receiving the pitch to the throw reaching second base.
         - **Pop90** — The fast-end benchmark for pop time to second, measured at the 10th percentile in seconds.
-        - **Average Exchange Time** — Average time from receiving the pitch to releasing a throw to second.
-        - **Exch90** — The fast-end benchmark for exchange time on throws to second, measured at the 10th percentile in seconds.
+        - **Average Exchange Time** — Average time from receiving the pitch to releasing a throw to second, using the league’s 5th through 95th percentile exchange times for that season.
+        - **Exch90** — The fast-end benchmark for exchange time on throws to second, measured at the 10th percentile in seconds after the same league-wide trim.
         - **Average Velocity** — Average speed of throws to second, in mph.
         - **Velo90** — The 90th percentile speed of throws to second, in mph.
         """

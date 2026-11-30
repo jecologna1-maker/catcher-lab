@@ -1,5 +1,6 @@
 from datetime import date
 from html import escape
+from pathlib import Path
 
 import pandas as pd
 
@@ -299,7 +300,7 @@ def load_throw_review(catcher, season):
     return pd.DataFrame(response.json()["data"])
 
 
-def throw_review_queue(pitches, metric):
+def throw_review_queue(pitches, metric, exchange_bounds=None):
     if pitches.empty:
         return pitches
     throws = pitches.loc[
@@ -314,6 +315,8 @@ def throw_review_queue(pitches, metric):
     throws = throws.loc[throws["target_base"].eq("2B")].copy()
     throws[field] = pd.to_numeric(throws[field], errors="coerce")
     throws = throws.dropna(subset=[field])
+    if exchange_bounds is not None and field == "pos2_f_exchange":
+        throws = throws.loc[throws[field].between(*exchange_bounds)]
     if percentile is None:
         return throws
     cutoff = throws[field].quantile(percentile)
@@ -326,7 +329,12 @@ def throw_review_queue(pitches, metric):
 def show_throwing_review(catcher, player, metric, season):
     st.subheader(player)
     try:
-        throws = throw_review_queue(load_throw_review(catcher, season), metric)
+        bounds = None
+        if metric in ("Average Exchange Time", "Exch90"):
+            source = Path(__file__).with_name(f"throwing_{season}.csv")
+            limits = pd.read_csv(source, usecols=["exchange_min", "exchange_max"], nrows=1)
+            bounds = (limits.iloc[0]["exchange_min"], limits.iloc[0]["exchange_max"])
+        throws = throw_review_queue(load_throw_review(catcher, season), metric, bounds)
     except (requests.RequestException, ValueError, KeyError, TypeError):
         st.error("Baseball Savant’s throw records could not be loaded. Try opening the review again.")
         return
@@ -338,6 +346,8 @@ def show_throwing_review(catcher, player, metric, season):
     if percentile is not None:
         scope = "Strongest 10% to second base" if percentile == .9 else "Quickest 10% to second base"
     st.caption(f"{metric} · {scope} · {len(throws):,} throws")
+    if bounds is not None:
+        st.caption(f"League exchange window for {season}: {bounds[0]:.3f}–{bounds[1]:.3f} s")
 
     def label(index):
         pitch = throws.iloc[index]

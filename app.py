@@ -39,33 +39,6 @@ def open_catcher_profile(catcher, season):
         st.session_state["profile_year_range"] = (season, season)
 
 
-DATASETS = {
-    "Pop Time": "poptime"
-}
-
-@st.cache_data(ttl=21600)
-def load_data(category, season):
-    endpoint = DATASETS[category]
-    url = (
-        "https://baseballsavant.mlb.com/"
-        f"leaderboard/{endpoint}"
-    )
-
-    response = requests.get(
-        url,
-        params={
-            "year": season,
-            "csv": "true"
-        },
-        timeout=30
-    )
-
-    response.raise_for_status()
-
-    return pd.read_csv(
-        StringIO(response.text)
-    )
-
 @st.cache_data(ttl=21600, max_entries=32)
 def load_pitches(start, end):
     response = requests.get(
@@ -165,122 +138,46 @@ def show_blocking(season, qualification):
     )
 
 
-THROWING_BASES = {"All Attempts": ("All", 20), "Second Base": ("2B", 20), "Third Base": ("3B", 5)}
 THROWING_COLUMNS = {
-    "player_name": "Player",
-    "team_name": "Team",
-    "sb_attempts": "Steal Attempts",
-    "throw_plus": "Throw+",
-    "caught_stealing_above_average": "CS Above Average",
-    "catcher_stealing_runs": "Stealing Runs",
-    "n_cs": "Caught Stealing",
-    "expected_cs": "Expected CS",
-    "rate_cs": "CS%",
-    "est_cs_pct": "Expected CS%",
-    "pop_time": "Pop Time (s)",
-    "exchange_time": "Exchange (s)",
-    "arm_strength": "Arm Strength (mph)",
-    "seasonal_runner_speed": "Runner Speed (ft/s)",
-    "runner_distance_from_second": "Runner Distance to Target (ft)",
+    "player": "Player",
+    "throw_attempts": "Throw Attempts",
+    "avg_pop": "Average Pop Time",
+    "pop90": "Pop90",
+    "avg_exchange": "Average Exchange Time",
+    "exch90": "Exch90",
+    "avg_velocity": "Average Velocity",
+    "velo90": "Velo90",
 }
 
 
-@st.cache_data(ttl=21600, max_entries=21)
-def load_throwing(season, base):
-    response = requests.get(
-        "https://baseballsavant.mlb.com/leaderboard/catcher-throwing",
-        params={
-            "csv": "true", "season_start": season, "season_end": season,
-            "game_type": "Regular", "type": "Cat", "n": 1, "target_base": base,
-        },
-        timeout=30,
-    )
-    response.raise_for_status()
-    pitches = pd.read_csv(StringIO(response.text))
-    if pitches.empty:
-        return pitches
-    if not pitches[["start_year", "end_year"]].eq(season).all().all():
-        raise ValueError("Throwing data does not match the requested season")
-    pitches["expected_cs"] = pitches["sb_attempts"] * pitches["est_cs_pct"]
-    pitches["throw_plus"] = 100 * pitches["n_cs"] / pitches["expected_cs"].where(
-        pitches["expected_cs"].gt(0)
-    )
-    return pitches
-
-
 def show_throwing(season, qualification, filters):
-    with qualification:
-        target_control, minimum_control = st.columns(2, gap="small")
-        target = target_control.selectbox("Target Base", list(THROWING_BASES))
-        base, default_minimum = THROWING_BASES[target]
-        minimum = minimum_control.number_input(
-            "Minimum Steal Attempts", min_value=1, value=default_minimum, step=1,
-            key=f"throwing_minimum_{base}",
-        )
-    frame = load_throwing(season, base)
-    if frame.empty:
-        st.info("No Statcast throwing data is available for this selection.")
+    source = Path(__file__).with_name(f"throwing_{season}.csv")
+    if not source.exists():
+        st.info(f"Throwing data is unavailable for the {season} season.")
         return
-
-    team_control, view_control = filters.columns(2, gap="small")
-    teams = team_control.multiselect(
+    frame = pd.read_csv(source)
+    minimum = qualification.number_input("Minimum Throw Attempts", min_value=1, value=20, step=1)
+    teams = filters.multiselect(
         "Teams", sorted(frame["team_name"].dropna().unique()), key=f"throwing_teams_{season}",
     )
-    view = view_control.radio("Throwing View", ["Results", "Mechanics"], horizontal=True)
-    frame = frame.loc[frame["sb_attempts"].ge(minimum)].copy()
-    if teams:
-        frame = frame.loc[frame["team_name"].isin(teams)]
-    parts = frame["player_name"].str.partition(", ")
-    frame["player_name"] = (parts[2] + " " + parts[0]).str.strip()
-
-    st.caption(
-        "Throw+ compares actual to expected caught stealings. 100 is expected for the attempts faced."
-    )
-    with st.expander("How throwing is calculated"):
-        st.markdown(
-            """
-            - **Throw+** multiplies actual caught stealings ÷ expected caught stealings by 100.
-            - **CS Above Average** subtracts expected caught stealings from actual caught stealings.
-            - **Stealing Runs** is Savant’s run-value estimate for those extra outs.
-            - **Pop Time**, **Exchange**, and **Arm Strength** describe how quickly the ball reached the base, how quickly the catcher released it, and how fast it was thrown.
-            """
-        )
-        st.caption(
-            "Expected caught stealings use Savant’s opportunity model, which accounts for runner "
-            "speed and distance, pitch location, and other conditions of the attempt."
-        )
-        st.link_button("Baseball Savant Throwing", "https://baseballsavant.mlb.com/leaderboard/catcher-throwing")
-
-    common = ["player_name", "team_name", "sb_attempts"]
-    if view == "Mechanics":
-        metrics = ["pop_time", "exchange_time", "arm_strength", "seasonal_runner_speed",
-                   "runner_distance_from_second", "throw_plus"]
-        frame = frame.sort_values("pop_time")
-    else:
-        metrics = ["throw_plus", "caught_stealing_above_average", "catcher_stealing_runs",
-                   "n_cs", "expected_cs", "rate_cs", "est_cs_pct"]
-        frame = frame.sort_values("throw_plus", ascending=False)
-    table = frame[common + metrics].rename(columns=THROWING_COLUMNS)
-    if table.empty:
+    qualified = frame.loc[frame["throw_attempts"].ge(minimum)]
+    frame = qualified.loc[qualified["team_name"].isin(teams)] if teams else qualified
+    if frame.empty:
         st.info("No catchers meet these filters.")
         return
-    decimals = [label for label in table.columns[3:] if label not in ("Caught Stealing", "CS%", "Expected CS%")]
-    st.dataframe(
-        table, hide_index=True, width="stretch",
-        column_config={
-            **{label: st.column_config.NumberColumn(format="%.2f") for label in decimals},
-            "CS%": st.column_config.NumberColumn(format="percent"),
-            "Expected CS%": st.column_config.NumberColumn(format="percent"),
-        },
+    st.caption(
+        "Throw Attempts counts throws to second and third on steal attempts. "
+        "Timing (seconds) and velocity (mph) use measured throws to second. "
+        "Select a catcher to open their profile."
     )
-    st.download_button(
-        "Download CSV", table.to_csv(index=False), file_name=f"catcher_throwing_{season}_{base}.csv",
-        mime="text/csv",
+    show_catcher_table(
+        frame.sort_values("throw_attempts", ascending=False), qualified, THROWING_COLUMNS,
+        season, minimum, category="Throwing", integer_columns=["Throw Attempts"], review=None,
     )
 
 
 def show_leaderboard(season, category_control, qualification, extra_filters):
-    category = category_control.selectbox("Category", ["Receiving", "Blocking", "Throwing", *DATASETS])
+    category = category_control.selectbox("Category", ["Receiving", "Blocking", "Throwing"])
     st.header(f"{season} MLB {category}")
     if category == "Throwing":
         show_throwing(season, qualification, extra_filters)
@@ -294,33 +191,6 @@ def show_leaderboard(season, category_control, qualification, extra_filters):
         else:
             st.info(f"Catcher Lab receiving scores are unavailable for the {season} season.")
         return
-
-    with st.spinner("Loading Statcast data..."):
-        df = load_data(category, season)
-
-    name_column = next(
-        (column for column in ("player_name", "name", "entity_name") if column in df),
-        None,
-    )
-    team_column = next(
-        (column for column in ("team_name", "team", "team_id") if column in df),
-        None,
-    )
-    identity_columns = [
-        column for column in (name_column, team_column) if column is not None
-    ]
-
-    if team_column is not None:
-        teams = sorted(df[team_column].dropna().unique())
-        selected = extra_filters.multiselect(
-            "Teams", teams, key=f"teams_{category}_{season}"
-        )
-        if selected:
-            df = df[df[team_column].isin(selected)]
-
-    show_results(df, identity_columns, f"{category}_{season}.csv", f"columns_{category}", extra_filters)
-
-
 
 
 @st.cache_data(max_entries=7)
@@ -400,10 +270,10 @@ def show_sl_plus(season, qualification):
 
 def show_catcher_table(df, qualified, columns, season, minimum, *, category, integer_columns, review, bands=None):
     results = df[list(columns)].rename(columns=columns)
-    rate_columns = (
-        ["called_strikes", "expected_strikes"] if category == "Receiving"
-        else ["blocks", "expected_blocks"]
-    )
+    rate_columns = {
+        "Receiving": ["called_strikes", "expected_strikes"],
+        "Blocking": ["blocks", "expected_blocks"],
+    }.get(category, [])
     rate_totals = df[rate_columns].to_numpy().tolist()
     band_totals = {
         metric: table.reindex(df["catcher_id"]).fillna(0).to_numpy().tolist()
@@ -423,14 +293,19 @@ def show_catcher_table(df, qualified, columns, season, minimum, *, category, int
         ))
     ]
     summary = qualified[list(columns)[1:]]
+    percentiles = summary.quantile(0.9)
+    if category == "Throwing":
+        timing = ["avg_pop", "pop90", "avg_exchange", "exch90"]
+        percentiles[timing] = summary[timing].quantile(0.1)
     benchmarks = None if summary.empty else {
         "mean": [None, *[float(v) if pd.notna(v) else None for v in summary.mean()]],
-        "percentile": [None, *[float(v) if pd.notna(v) else None for v in summary.quantile(0.9)]],
+        "percentile": [None, *[float(v) if pd.notna(v) else None for v in percentiles]],
     }
     event = receiving_table(
         rows=rows, headers=list(results.columns), benchmarks=benchmarks, default=None,
         table_label=f"{category} Leaderboard", integer_columns=integer_columns,
         key=f"{category}_{season}_{minimum}",
+        review_enabled=review is not None, default_sort=1 if category == "Throwing" else 2,
     )
     event_key = f"last_{category}_click"
     if event and event != st.session_state.get(event_key):
@@ -442,9 +317,9 @@ def show_catcher_table(df, qualified, columns, season, minimum, *, category, int
             if column == "Player":
                 st.session_state["pending_profile"] = (int(row["catcher_id"]), season)
                 st.rerun()
-            elif column in results.columns:
+            elif review is not None and column in results.columns:
                 review(int(row["catcher_id"]), row["player"], column, season)
-    report = "framing" if category == "Receiving" else "blocking"
+    report = "framing" if category == "Receiving" else category.lower()
     st.download_button(
         "Download CSV", results.round(2).to_csv(index=False),
         file_name=f"catcher_{report}_{season}.csv", mime="text/csv",
@@ -571,12 +446,13 @@ def show_glossary():
     st.subheader("Throwing")
     st.markdown(
         """
-        - **Steal Attempts** — Tracked attempts in the selected target-base split.
-        - **Throw+** — 100 × actual caught stealings ÷ expected caught stealings. The expected outs come from Baseball Savant’s opportunity model.
-        - **CS Above Average** — Actual caught stealings minus expected caught stealings.
-        - **Stealing Runs** — Savant’s run-value estimate for caught stealings above average, using 0.65 runs per extra out.
-        - **CS% and Expected CS%** — The observed and modeled percentages of steal attempts that end in a caught stealing.
-        - **Pop Time** — Time from the catcher receiving the pitch to the throw reaching the base. **Exchange** is time from receiving the pitch to releasing the throw. **Arm Strength** is throw speed.
+        - **Throw Attempts** — Actual throws to second or third on steal attempts. Held balls are excluded.
+        - **Average Pop Time** — Average time from receiving the pitch to the throw reaching second base.
+        - **Pop90** — The fast-end benchmark for pop time to second, measured at the 10th percentile in seconds.
+        - **Average Exchange Time** — Average time from receiving the pitch to releasing a throw to second.
+        - **Exch90** — The fast-end benchmark for exchange time on throws to second, measured at the 10th percentile in seconds.
+        - **Average Velocity** — Average speed of throws to second, in mph.
+        - **Velo90** — The 90th percentile speed of throws to second, in mph.
         """
     )
 

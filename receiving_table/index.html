@@ -89,6 +89,7 @@
   let ascending = false;
   let reportName = "";
   let reviewEnabled = true;
+  let combinedEnabled = true;
 
   function notify(type, payload = {}) {
     window.parent.postMessage({isStreamlitMessage: true, type, ...payload}, "*");
@@ -189,7 +190,7 @@
           choose(row, headers[index]);
         });
         cell.append(link);
-      } else if (!reviewEnabled) {
+      } else if (!reviewEnabled || (reportName === "Throwing Leaderboard" && !Number.isFinite(value))) {
         cell.textContent = format(value, index);
       } else {
         const button = document.createElement("button");
@@ -282,7 +283,7 @@
         const denominator = parts.reduce((sum, pair) => sum + pair[1], 0);
         totals[index] = denominator ? 100 * actual / denominator : NaN;
       }
-      if (reviewEnabled) addSummary(pinnedBody, "Combined", columns, totals, true);
+      if (combinedEnabled) addSummary(pinnedBody, "Combined", columns, totals, true);
     }
     if (ranked.length && view.value === "all") {
       addHeading(playerBody, "Catcher Rankings", columns);
@@ -320,6 +321,7 @@
     const args = event.data.args;
     rows = args.rows;
     reviewEnabled = args.review_enabled !== false;
+    combinedEnabled = args.combined_enabled ?? reviewEnabled;
     qualifiedStats = args.benchmarks;
     headers = args.headers;
     integerColumns = args.integer_columns || [headers[1]];
